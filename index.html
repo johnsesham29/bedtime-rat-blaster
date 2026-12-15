@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bedtime Rat Blaster</title>
-<meta name="claude:search" content="An arcade browser game set in a bedroom at night. A man lying on his back in bed aims a pistol up at rats running along the ceiling pipes and shoots them before they escape. Your score is the number of rats you hit. Players enter a name and compete on a shared high-score leaderboard. A cartoon shooting gallery with an ammo clip, lives and rising difficulty.">
+<meta name="claude:search" content="An arcade browser game set in a bedroom at night. A man lying on his back in bed aims a pistol up at rats running along the ceiling pipes and shoots them before they escape. Your score is the number of rats you hit. Players enter a name and compete on a shared high-score leaderboard. A cartoon tap-to-shoot gallery with lives, big rats that take several hits and rising difficulty.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -87,14 +87,14 @@ li .s{font-family:"Lilita One",sans-serif;font-size:20px}
   </aside>
 </main>
 <div class="help">
-  <b>Aim</b> by moving the mouse or dragging a finger. <b>Fire</b> by clicking or holding (touch: hold anywhere). Keyboard: ← → to aim, Space to fire, P to pause.
-  Your score is the number of rats you shoot. The gun holds 10 bullets and reloads by itself when empty. A rat that escapes off the edge costs a heart, and you have 3.
+  <b>Tap</b> (or click) where you want to shoot: the gun swings there and fires one bullet. Keyboard: ← → to aim, Space to fire, P to pause.
+  Your score is the number of rats you shoot, and ammo never runs out. Each level brings faster rats, rats that stop and start, and big rats that take 6 hits. A rat that escapes off the edge costs a heart, and you have 3.
 </div>
 
 <script>
 {
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
-const W=800,H=600,CEIL=70,ORX=248,ORY=412,G=650,SPD=1500,GUN=99,MAG=10;
+const W=800,H=600,CEIL=70,ORX=248,ORY=412,G=650,SPD=1500,GUN=99;
 const face=new Image();face.src=document.querySelector('#fName img').src;
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
@@ -114,21 +114,28 @@ function gunshot(){if(muted||!ac)return;try{const n=ac.sampleRate*.12,b=ac.creat
 function beep(f,d,type='square',vol=.06,slide=0){if(muted)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(40,f+slide),ac.currentTime+d);g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
 
 // ---------- game state ----------
-function newGame(){S={score:0,lives:3,t:0,ammo:MAG,reload:0,flash:0,rats:[],drops:[],parts:[],pops:[],spawn:1.2,hurt:0,kills:0};mode='play'}
+function newGame(){S={score:0,lives:3,t:0,flash:0,rats:[],drops:[],parts:[],pops:[],spawn:1.2,hurt:0,kills:0,shots:0};mode='play'}
 const lanes=[{y:CEIL+22},{y:CEIL+92}];
 function level(){return 1+Math.floor(S.t/20)}
 function spawnRat(){
-  const lv=level(),dir=Math.random()<.5?1:-1;
+  const lv=level(),dir=Math.random()<.5?1:-1,q=Math.random();
   const lane=lv>=3&&Math.random()<.45?1:0;
-  S.rats.push({x:dir>0?-40:W+40,y:lanes[lane].y,dir,sp:(70+lv*16+Math.random()*40)*(Math.random()<.1?1.4:1),t:Math.random()*9,dead:false,vy:0,rot:0,hop:lv>=4&&Math.random()<.3});
+  // types: big (6 hits) from level 3, stop-and-go from level 3, quick from level 2
+  let kind='normal';
+  if(lv>=3&&q<.10+Math.min(.1,(lv-3)*.02))kind='big';
+  else if(lv>=3&&q<.35)kind='stop';
+  else if(lv>=2&&q<.55)kind='quick';
+  const big=kind==='big',sc=big?1.7:1;
+  let sp=70+lv*14+Math.random()*35;
+  if(kind==='quick')sp*=1.6;if(big)sp*=.55;
+  S.rats.push({x:dir>0?-60:W+60,y:lanes[lane].y-(big?6:0),dir,sp,kind,s:sc,hp:big?6:1,max:big?6:1,hitT:0,go:1,pt:.8+Math.random(),t:Math.random()*9,dead:false,vy:0,rot:0,hop:lv>=4&&kind==='normal'&&Math.random()<.3});
 }
 function muzzle(){return{x:ORX+Math.sin(aim)*GUN,y:ORY-Math.cos(aim)*GUN}}
 function fire(){
-  if(S.reload>0||cool>0||S.ammo<=0)return;
-  cool=.2;S.ammo--;S.flash=.06;const m=muzzle();
+  if(cool>0)return;
+  cool=.09;S.flash=.06;S.shots++;const m=muzzle();
   S.drops.push({x:m.x,y:m.y,vx:Math.sin(aim)*SPD,vy:-Math.cos(aim)*SPD});
   gunshot();
-  if(S.ammo<=0)S.reload=1.1;
 }
 function splash(x,y,n,col){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,v=60+Math.random()*180;S.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,l:.5+Math.random()*.4,c:col})}}
 
@@ -136,23 +143,26 @@ function update(dt){
   S.t+=dt;cool-=dt;S.hurt=Math.max(0,S.hurt-dt);
   if(keys.ArrowLeft)aimTarget-=dt*2.2;if(keys.ArrowRight)aimTarget+=dt*2.2;
   aimTarget=Math.max(-1.15,Math.min(1.15,aimTarget));aim+=(aimTarget-aim)*Math.min(1,dt*18);
-  if(firing||keys[' '])fire();
-  S.flash=Math.max(0,S.flash-dt);if(S.reload>0){S.reload-=dt;if(S.reload<=0){S.reload=0;S.ammo=MAG;beep(500,.05,'square',.03)}}
+  S.flash=Math.max(0,S.flash-dt);
   S.spawn-=dt;if(S.spawn<=0){spawnRat();S.spawn=Math.max(.42,1.7-level()*.13)*(.6+Math.random()*.8)}
   for(const r of S.rats){
     r.t+=dt;
     if(r.dead){r.vy+=G*dt;r.y+=r.vy*dt;r.rot+=dt*8*r.dir;continue}
-    r.x+=r.dir*r.sp*dt;
+    r.hitT=Math.max(0,r.hitT-dt);
+    if(r.kind==='stop'){r.pt-=dt;if(r.pt<=0){r.go=1-r.go;r.pt=r.go?.7+Math.random()*1.1:.35+Math.random()*.5}}
+    r.x+=r.dir*r.sp*dt*r.go;
     r.oy=r.hop?Math.abs(Math.sin(r.t*5))*-18:0;
-    if((r.dir>0&&r.x>W+40)||(r.dir<0&&r.x<-40)){r.gone=true;S.lives--;S.hurt=.6;beep(140,.35,'sawtooth',.06,-80);if(S.lives<=0)endGame()}
+    if((r.dir>0&&r.x>W+60)||(r.dir<0&&r.x<-60)){r.gone=true;S.lives--;S.hurt=.6;beep(140,.35,'sawtooth',.06,-80);if(S.lives<=0)endGame()}
   }
   for(const d of S.drops){
     for(let k=0;k<4&&!d.hit;k++){
       d.x+=d.vx*dt/4;d.y+=d.vy*dt/4;
-      for(const r of S.rats){if(r.dead||r.gone)continue;const dx=(d.x-r.x)/30,dy=(d.y-(r.y+(r.oy||0)))/16;
-        if(dx*dx+dy*dy<1){r.dead=true;r.vy=-120;d.hit=true;S.score++;S.kills++;
+      for(const r of S.rats){if(r.dead||r.gone)continue;const dx=(d.x-r.x)/(32*r.s),dy=(d.y-(r.y+(r.oy||0)))/(18*r.s);
+        if(dx*dx+dy*dy<1){d.hit=true;r.hp--;
+          if(r.hp>0){r.hitT=.12;splash(d.x,d.y,6,'#c0392b');beep(300,.05,'square',.03);break}
+          r.dead=true;r.vy=-120;S.score++;S.kills++;
           S.pops.push({x:r.x,y:r.y+30,t:1,txt:'+1'});
-          splash(d.x,d.y,14,'#c0392b');killVoice();break}}
+          splash(d.x,d.y,r.s>1?26:14,'#c0392b');killVoice();try{navigator.vibrate&&navigator.vibrate(r.s>1?[60,40,60]:40)}catch(_){};break}}
     }
     if(d.y<CEIL){d.hit=true;splash(d.x,CEIL+2,5,'#d9d4c3')}
     if(d.y>H||d.x<-20||d.x>W+20)d.hit=true;
@@ -227,8 +237,10 @@ function drawMan(expr){
   if(expr==='hurt'){ctx.font='26px sans-serif';ctx.fillStyle='#ff5d73';ctx.fillText('!',110,370)}
 }
 function drawRat(r){
-  ctx.save();ctx.translate(r.x,r.y+(r.oy||0));if(r.dead)ctx.rotate(r.rot);ctx.scale(r.dir,1);
-  const body='#8b8f9c',dark='#666a77',leg=Math.sin(r.t*22)*5;
+  ctx.save();ctx.translate(r.x,r.y+(r.oy||0));
+  if(r.max>1&&!r.dead){ctx.fillStyle='#000a';rr(ctx,-30,34,60,8,4);ctx.fillStyle='#ff5d73';rr(ctx,-30,34,60*r.hp/r.max,8,4)}
+  if(r.dead)ctx.rotate(r.rot);ctx.scale(r.dir*r.s,r.s);
+  const body=r.hitT>0?'#ffffff':r.kind==='big'?'#6f6a63':r.kind==='quick'?'#a3a9b8':'#8b8f9c',dark=r.kind==='big'?'#4d4842':'#666a77',leg=Math.sin(r.t*22)*5;
   // tail
   ctx.strokeStyle='#e7a0a8';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-22,2);ctx.quadraticCurveTo(-40,-10+Math.sin(r.t*8)*6,-54,4);ctx.stroke();
   // legs
@@ -254,9 +266,6 @@ function hud(){
   ctx.font='15px Nunito, sans-serif';ctx.fillStyle='#a9b0d6';ctx.fillText('Level '+level(),24+ctx.measureText(S.score+' rats').width*1.75+10,41);
   // hearts
   for(let i=0;i<3;i++){ctx.fillStyle=i<S.lives?'#ff5d73':'#ffffff22';heart(300+i*30,30)}
-  // ammo
-  ctx.fillStyle='#a9b0d6';ctx.textAlign='right';ctx.fillText(S.reload>0?'Reloading…':'Ammo',W-200,38);
-  for(let i=0;i<MAG;i++){ctx.fillStyle=i<S.ammo?'#e8c26a':'#ffffff1c';rr(ctx,W-188+i*17,20,10,22,4)}
   ctx.textAlign='left';
 }
 function heart(x,y){ctx.beginPath();ctx.moveTo(x,y+8);ctx.bezierCurveTo(x-14,y-2,x-8,y-14,x,y-6);ctx.bezierCurveTo(x+8,y-14,x+14,y-2,x,y+8);ctx.fill()}
@@ -268,7 +277,7 @@ function draw(){
     ctx.strokeStyle='#fff3c4';ctx.lineWidth=3;ctx.lineCap='round';for(const d of S.drops){ctx.beginPath();ctx.moveTo(d.x,d.y);ctx.lineTo(d.x-d.vx*.012,d.y-d.vy*.012);ctx.stroke()}
     for(const p of S.parts){ctx.globalAlpha=Math.max(0,p.l*2);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,3,3)}ctx.globalAlpha=1;
   }
-  drawMan(S&&S.hurt>0?'hurt':(firing||keys[' '])&&mode==='play'?'fire':'idle');
+  drawMan(S&&S.hurt>0?'hurt':S&&S.flash>0?'fire':'idle');
   if(S){
     ctx.textAlign='center';for(const p of S.pops){ctx.globalAlpha=Math.min(1,p.t*2);ctx.font='22px "Lilita One", sans-serif';ctx.fillStyle='#fff';ctx.fillText(p.txt,p.x,p.y)}ctx.globalAlpha=1;ctx.textAlign='left';
     hud();
@@ -280,10 +289,10 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(mode==='pl
 // ---------- input ----------
 function toLocal(e){const b=cv.getBoundingClientRect();return{x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height}}
 function aimAt(e){const p=toLocal(e);aimTarget=Math.max(-1.15,Math.min(1.15,Math.atan2(p.x-ORX,ORY-Math.min(p.y,ORY-20))))}
-cv.addEventListener('pointermove',e=>{if(mode==='play')aimAt(e)});
-cv.addEventListener('pointerdown',e=>{if(mode!=='play')return;aimAt(e);firing=true;try{cv.setPointerCapture(e.pointerId)}catch(_){};e.preventDefault()});
+cv.addEventListener('pointermove',e=>{if(mode==='play'&&e.pointerType==='mouse')aimAt(e)});
+cv.addEventListener('pointerdown',e=>{if(mode!=='play')return;e.preventDefault();audioInit();aimAt(e);aim=aimTarget;fire()});
 addEventListener('pointerup',()=>firing=false);addEventListener('pointercancel',()=>firing=false);
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if([' ','ArrowLeft','ArrowRight'].includes(e.key)){keys[e.key]=true;e.preventDefault()}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if([' ','ArrowLeft','ArrowRight'].includes(e.key)){keys[e.key]=true;e.preventDefault();if(e.key===' '&&!e.repeat&&mode==='play')fire()}
   if((e.key==='p'||e.key==='P'||e.key==='Escape')&&(mode==='play'||mode==='pause'))togglePause()});
 addEventListener('keyup',e=>{keys[e.key]=false});
 addEventListener('blur',()=>{keys={};firing=false;if(mode==='play')togglePause()});
@@ -298,7 +307,7 @@ function endGame(){
   mode='over';firing=false;const sc=S.score;
   const pb=sc>localBest;if(pb){localBest=sc;store.set('rb_best',sc)}
   $('oScore').textContent=sc;$('oTitle').textContent=pb&&sc>0?'New personal best!':'Game over';
-  $('oMsg').textContent=S.kills+' rats shot. '+(db?'Saving your score…':'Your best: '+localBest);
+  $('oMsg').textContent=S.kills+' rats shot ('+(S.shots?Math.round(S.kills/S.shots*100):0)+'% of shots hit). '+(db?'Saving your score…':'Your best: '+localBest);
   $('ovOver').hidden=false;showYou();beep(300,.4,'sawtooth',.05,-200);
   saveScore(sc);
 }
